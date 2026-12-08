@@ -7,17 +7,20 @@ import { useAuth } from '../../context/AuthContext';
 import Pagination from '../../components/Pagination/Pagination';
 import {
   Users, Search, Edit, Trash2, X, Shield, CheckCircle, XCircle, Phone, Mail, Loader2,
-  ShieldCheck, ExternalLink, Plus
+  ShieldCheck, ExternalLink, Plus, IdCard
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Swal from 'sweetalert2';
 
 const PAGE_SIZE = 20;
 
+const formatAadhaar = (value) => (value || '').replace(/\D/g, '').slice(0, 12).replace(/(\d{4})(?=\d)/g, '$1 ');
+
 const EMPTY_FORM = {
   phone: '',
   name: '',
   email: '',
+  aadhaar_number: '',
   password: '',
   is_member: false,
   is_admin: false,
@@ -123,6 +126,7 @@ export default function UsersManager() {
     setForm({
       name: user.name || '',
       email: user.email || '',
+      aadhaar_number: formatAadhaar(user.aadhaar_number),
       is_member: user.is_member ?? false,
       is_admin: user.is_admin ?? false,
       is_active: user.is_active ?? true,
@@ -145,6 +149,7 @@ export default function UsersManager() {
       const body = {
         name: form.name,
         email: form.email || null,
+        aadhaar_number: form.aadhaar_number.replace(/\D/g, ''),
         is_member: form.is_member,
         is_admin: form.is_admin,
         is_active: form.is_active,
@@ -332,7 +337,12 @@ export default function UsersManager() {
                       </div>
                     </div>
                   </td>
-                  <td className="px-6 py-4 text-gray-600 font-medium">{user.phone}</td>
+                  <td className="px-6 py-4 text-gray-600 font-medium">
+                    {user.phone}
+                    {!user.aadhaar_number && !user.is_admin && (
+                      <p className="mt-1 text-[11px] font-bold text-gray-400">No Aadhaar</p>
+                    )}
+                  </td>
                   <td className="px-6 py-4">
                     {user.is_member
                       ? <CheckCircle size={18} className="text-green-500" />
@@ -501,6 +511,23 @@ export default function UsersManager() {
                     placeholder="email@example.com"
                     className="w-full bg-gray-50 border border-gray-100 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-primary/20 outline-none transition-all"
                   />
+                </div>
+
+                {/* Aadhaar (required to log in on the website) */}
+                <div>
+                  <label className="block text-sm font-bold text-gray-700 mb-2 flex items-center gap-1">
+                    <IdCard size={14} /> Aadhaar Number
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={form.aadhaar_number}
+                    onChange={(e) => setForm(f => ({ ...f, aadhaar_number: formatAadhaar(e.target.value) }))}
+                    placeholder="0000 0000 0000"
+                    className="w-full bg-gray-50 border border-gray-100 rounded-xl px-4 py-3 text-sm tracking-wider focus:ring-2 focus:ring-primary/20 outline-none transition-all"
+                  />
+                  <p className="mt-1 text-[11px] text-gray-400">Optional. If a member enters an Aadhaar when logging in on the website, it must match this.</p>
                 </div>
 
                 {/* Toggles */}

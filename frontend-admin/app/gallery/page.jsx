@@ -2,12 +2,12 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { fetchApi } from '../../lib/api';
-import { Images, Plus, Trash2, Search, X, Upload, Edit, Image, Film } from 'lucide-react';
+import { Images, Plus, Trash2, Search, X, Upload, Edit, Image, Film, Folder } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Swal from 'sweetalert2';
 
 const CURRENT_YEAR = new Date().getFullYear();
-const EMPTY_FORM = { title: '', media_type: 'gallery', year: CURRENT_YEAR, is_active: true, image: null, image_mimetype: null };
+const EMPTY_FORM = { title: '', media_type: 'gallery', year: CURRENT_YEAR, event: '', is_active: true, image: null, image_mimetype: null };
 
 const isVideo = (mimetype) => mimetype?.startsWith('video/');
 const MAX_VIDEO_MB = 14;
@@ -30,6 +30,8 @@ export default function MediaManager() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState('all');
   const [yearFilter, setYearFilter] = useState('all');
+  const [eventFilter, setEventFilter] = useState('all');
+  const [events, setEvents] = useState([]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
@@ -39,7 +41,12 @@ export default function MediaManager() {
   const [deletingId, setDeletingId] = useState(null);
   const fileRef = useRef(null);
 
-  useEffect(() => { fetchItems(); }, []);
+  useEffect(() => {
+    fetchItems();
+    fetchApi('/events/?all=true')
+      .then(data => setEvents(Array.isArray(data) ? data : (data?.results || [])))
+      .catch(() => setEvents([]));
+  }, []);
 
   const fetchItems = async () => {
     try {
@@ -55,8 +62,12 @@ export default function MediaManager() {
   const filtered = items.filter(item => {
     const matchesTab = activeTab === 'all' || item.media_type === activeTab;
     const matchesYear = yearFilter === 'all' || item.year === Number(yearFilter);
-    const matchesSearch = !searchQuery || item.title.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesTab && matchesYear && matchesSearch;
+    const matchesEvent =
+      eventFilter === 'all' ||
+      (eventFilter === 'none' ? !item.event : item.event === Number(eventFilter));
+    const q = searchQuery.toLowerCase();
+    const matchesSearch = !q || item.title.toLowerCase().includes(q) || (item.event_title || '').toLowerCase().includes(q);
+    return matchesTab && matchesYear && matchesEvent && matchesSearch;
   });
 
   const years = [...new Set(items.map(i => i.year))].sort((a, b) => b - a);
@@ -81,6 +92,7 @@ export default function MediaManager() {
       title: item.title || '',
       media_type: item.media_type || 'gallery',
       year: item.year || CURRENT_YEAR,
+      event: item.event ? String(item.event) : '',
       is_active: item.is_active ?? true,
       image: null,
       image_mimetype: null,
@@ -130,6 +142,7 @@ export default function MediaManager() {
         title: form.title,
         media_type: form.media_type,
         year,
+        event: form.event ? Number(form.event) : null,
         is_active: form.is_active,
         ...(form.image && { image: form.image, image_mimetype: form.image_mimetype }),
       };
@@ -225,6 +238,15 @@ export default function MediaManager() {
           <option value="all">All years</option>
           {years.map(y => <option key={y} value={y}>{y}</option>)}
         </select>
+        <select
+          value={eventFilter}
+          onChange={(e) => setEventFilter(e.target.value)}
+          className="max-w-[14rem] bg-gray-50 border border-gray-100 rounded-xl px-4 py-3 text-sm font-bold text-gray-600 focus:ring-2 focus:ring-primary/20 outline-none transition-all"
+        >
+          <option value="all">All events</option>
+          <option value="none">No event</option>
+          {events.map(ev => <option key={ev.id} value={ev.id}>{ev.title}</option>)}
+        </select>
         <span className="text-sm font-bold text-gray-400 shrink-0">{filtered.length} images</span>
       </div>
 
@@ -299,6 +321,12 @@ export default function MediaManager() {
                     {item.year}
                   </div>
                 </div>
+                {item.event_title && (
+                  <div className="absolute top-8 left-2 max-w-[85%] flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full bg-primary/90 text-white">
+                    <Folder size={9} className="shrink-0" />
+                    <span className="truncate">{item.event_title}</span>
+                  </div>
+                )}
                 {isVideo(item.image_mimetype) && (
                   <div className="absolute bottom-2 left-2 bg-black/60 text-white text-[9px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
                     ▶ Video
@@ -395,6 +423,33 @@ export default function MediaManager() {
                       />
                     </div>
                     <p className="col-span-2 -mt-1 text-[11px] text-gray-400">Year of the event — the public gallery is grouped by this.</p>
+                  </div>
+
+                  {/* Event tag */}
+                  <div>
+                    <label className="block text-sm font-bold text-gray-700 mb-2">Event</label>
+                    <select
+                      value={form.event}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        const ev = events.find(x => String(x.id) === value);
+                        setForm(f => ({
+                          ...f,
+                          event: value,
+                          // Default the year to the event's year; it can still be edited.
+                          ...(ev?.event_date && { year: new Date(ev.event_date).getFullYear() }),
+                        }));
+                      }}
+                      className="w-full bg-gray-50 border border-gray-100 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-primary/20 outline-none transition-all"
+                    >
+                      <option value="">No event</option>
+                      {events.map(ev => (
+                        <option key={ev.id} value={ev.id}>
+                          {ev.title}{ev.event_date ? ` (${new Date(ev.event_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-[11px] text-gray-400">Tagged photos appear in that event&apos;s folder in the public gallery.</p>
                   </div>
 
                   {/* Type selector */}

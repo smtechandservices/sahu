@@ -1,3 +1,5 @@
+import hmac
+
 from rest_framework import status, viewsets, permissions, views, response
 from rest_framework.exceptions import ValidationError
 from rest_framework.decorators import api_view, permission_classes, throttle_classes, action
@@ -28,7 +30,7 @@ from .serializers import (
     HeroCarouselImageSerializer, UserSessionSerializer, CustomTokenRefreshSerializer,
     MediaSerializer, DonationSerializer, AdminDonationSerializer, MembershipApplicationSerializer,
     AdminMembershipApplicationSerializer,
-    matrimonial_receipt,
+    matrimonial_receipt, is_valid_aadhaar,
 )
 from .permissions import IsAdminOrReadOnly
 from . import payments, razorpay
@@ -94,16 +96,41 @@ def _membership_under_review(phone):
                     status=status.HTTP_403_FORBIDDEN)
 
 
+def _login_aadhaar_error(user, aadhaar):
+    """
+    Aadhaar is optional at login for now. If one is entered and the account has one on file,
+    it must match. Returns an error Response, or None.
+    """
+    if not aadhaar or not user.aadhaar_number:
+        return None
+    if not hmac.compare_digest(user.aadhaar_number, aadhaar):
+        return Response({'error': 'The Aadhaar number does not match our records for this phone number.',
+                         'code': 'aadhaar_mismatch'}, status=status.HTTP_400_BAD_REQUEST)
+    return None
+
+
+def _login_aadhaar(request):
+    """The Aadhaar number from the login form, digits only; '' if missing."""
+    return ''.join(str(request.data.get('aadhaar') or '').split())
+
+
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def send_otp(request):
     phone = request.data.get('phone')
+    aadhaar = _login_aadhaar(request)
     if not phone:
         return Response({'error': 'Phone number is required'}, status=status.HTTP_400_BAD_REQUEST)
+    if aadhaar and not is_valid_aadhaar(aadhaar):
+        return Response({'error': 'Enter a valid 12-digit Aadhaar number.'}, status=status.HTTP_400_BAD_REQUEST)
 
-    if not User.objects.filter(phone=phone).exists():
+    user = User.objects.filter(phone=phone).first()
+    if not user:
         return _membership_under_review(phone) or Response(
             {'error': 'No account found with this number. Please register first.'}, status=status.HTTP_404_NOT_FOUND)
+    aadhaar_error = _login_aadhaar_error(user, aadhaar)
+    if aadhaar_error:
+        return aadhaar_error
 
     record = OTPRecord.generate_otp(phone)
     print(f'[OTP] Phone: {phone} | Code: {record.code}')
@@ -130,6 +157,15 @@ def verify_otp(request):
     if not phone or not code:
         return Response({'error': 'Phone and code are required'}, status=status.HTTP_400_BAD_REQUEST)
 
+    try:
+        user = User.objects.get(phone=phone)
+    except User.DoesNotExist:
+        return Response({'error': 'User not found. Please register first.'}, status=status.HTTP_404_NOT_FOUND)
+    # Checked again here (the dev OTP code skips send_otp), before the OTP is used up
+    aadhaar_error = _login_aadhaar_error(user, _login_aadhaar(request))
+    if aadhaar_error:
+        return aadhaar_error
+
     if not _is_dev_otp(code, phone):
         otp = OTPRecord.objects.filter(phone=phone, code=code, is_used=False).order_by('-created_at').first()
         if not otp:
@@ -141,11 +177,6 @@ def verify_otp(request):
 
         otp.is_used = True
         otp.save()
-
-    try:
-        user = User.objects.get(phone=phone)
-    except User.DoesNotExist:
-        return Response({'error': 'User not found. Please register first.'}, status=status.HTTP_404_NOT_FOUND)
 
     refresh = RefreshToken.for_user(user)
     refresh.access_token['refresh_jti'] = refresh.payload.get('jti')
@@ -935,6 +966,9 @@ class MembershipApplicationViewSet(viewsets.ReadOnlyModelViewSet):
         except payments.PaymentConflict:
             return Response({'error': f'{application.phone} is already registered to another account.'},
                             status=status.HTTP_409_CONFLICT)
+        except payments.AadhaarConflict:
+            return Response({'error': 'This Aadhaar number is already on another account.'},
+                            status=status.HTTP_409_CONFLICT)
         return Response(self.get_serializer(application).data)
 
     @action(detail=True, methods=['post'])
@@ -1281,7 +1315,7 @@ class MediaViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAdminOrReadOnly]
 
     def get_queryset(self):
-        qs = Media.objects.all()
+        qs = Media.objects.select_related('event')
         if not (self.request.user.is_authenticated and getattr(self.request.user, 'is_admin', False)):
             qs = qs.filter(is_active=True)
         return qs

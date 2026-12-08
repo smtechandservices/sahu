@@ -34,6 +34,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     phone = models.CharField(max_length=15, unique=True)
     name = models.CharField(max_length=255)
     email = models.EmailField(blank=True, null=True)
+    aadhaar_number = models.CharField(max_length=12, blank=True, default='')
     profile_photo = models.FileField(upload_to='profiles/', storage=private_storage, max_length=255, null=True, blank=True)
     profile_photo_mimetype = models.CharField(max_length=50, null=True, blank=True)
     is_member = models.BooleanField(default=False)
@@ -46,6 +47,14 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     USERNAME_FIELD = 'phone'
     REQUIRED_FIELDS = ['name']
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['aadhaar_number'], condition=~models.Q(aadhaar_number=''),
+                name='unique_user_aadhaar_number',
+            ),
+        ]
 
     def __str__(self):
         return self.phone
@@ -309,6 +318,8 @@ class Media(models.Model):
     image_mimetype = models.CharField(max_length=50, default='image/jpeg')
     title = models.CharField(max_length=200, blank=True, default='')
     media_type = models.CharField(max_length=10, choices=MEDIA_TYPE_CHOICES, default='gallery')
+    # Optional event tag — the public gallery groups tagged items into per-event folders.
+    event = models.ForeignKey(Event, on_delete=models.SET_NULL, null=True, blank=True, related_name='media')
     # Year the photo/event belongs to (not the upload date) — the public gallery groups by this.
     year = models.PositiveSmallIntegerField(
         default=current_year, db_index=True,

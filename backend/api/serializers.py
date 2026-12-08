@@ -72,10 +72,12 @@ class AdminUserSerializer(serializers.ModelSerializer):
     profile_photo = Base64FileField(mimetype_field='profile_photo_mimetype', required=False, allow_null=True)
     membership = serializers.SerializerMethodField()
     password = serializers.CharField(write_only=True, required=False, trim_whitespace=False)
+    # Spaces are allowed on input; validate_aadhaar_number checks format and uniqueness
+    aadhaar_number = serializers.CharField(required=False, allow_blank=True)
 
     class Meta:
         model = User
-        fields = ['id', 'phone', 'name', 'email', 'password', 'profile_photo', 'profile_photo_mimetype', 'is_member', 'is_admin', 'is_active', 'date_joined', 'membership']
+        fields = ['id', 'phone', 'name', 'email', 'aadhaar_number', 'password', 'profile_photo', 'profile_photo_mimetype', 'is_member', 'is_admin', 'is_active', 'date_joined', 'membership']
         read_only_fields = ['date_joined']
 
     def get_fields(self):
@@ -96,6 +98,19 @@ class AdminUserSerializer(serializers.ModelSerializer):
 
     def validate_password(self, value):
         password_validation.validate_password(value)
+        return value
+
+    def validate_aadhaar_number(self, value):
+        value = ''.join(value.split())
+        if not value:
+            return value
+        if not is_valid_aadhaar(value):
+            raise serializers.ValidationError('Enter a valid 12-digit Aadhaar number.')
+        others = User.objects.filter(aadhaar_number=value)
+        if self.instance is not None:
+            others = others.exclude(pk=self.instance.pk)
+        if others.exists():
+            raise serializers.ValidationError('This Aadhaar number is already on another account.')
         return value
 
     def validate(self, attrs):
@@ -378,10 +393,16 @@ class HeroCarouselImageSerializer(serializers.ModelSerializer):
 class MediaSerializer(serializers.ModelSerializer):
     image = Base64FileField(mimetype_field='image_mimetype', required=True, write_only=True)
     image_url = serializers.SerializerMethodField()
+    event = serializers.PrimaryKeyRelatedField(queryset=Event.objects.all(), required=False, allow_null=True)
+    event_title = serializers.CharField(source='event.title', read_only=True, default=None)
+    event_date = serializers.DateTimeField(source='event.event_date', read_only=True, default=None)
 
     class Meta:
         model = Media
-        fields = ['id', 'image', 'image_url', 'image_mimetype', 'title', 'media_type', 'year', 'is_active', 'created_at']
+        fields = [
+            'id', 'image', 'image_url', 'image_mimetype', 'title', 'media_type', 'year',
+            'event', 'event_title', 'event_date', 'is_active', 'created_at',
+        ]
 
     def get_image_url(self, obj):
         if not obj.image:
@@ -493,7 +514,8 @@ class MembershipApplicationSerializer(serializers.ModelSerializer):
         value = ''.join(value.split())
         if not is_valid_aadhaar(value):
             raise serializers.ValidationError('Enter a valid 12-digit Aadhaar number.')
-        if MembershipApplication.objects.filter(aadhaar_number=value, status='Paid').exclude(approval_status='Rejected').exists():
+        if (MembershipApplication.objects.filter(aadhaar_number=value, status='Paid').exclude(approval_status='Rejected').exists()
+                or User.objects.filter(aadhaar_number=value).exists()):
             raise serializers.ValidationError('This Aadhaar number is already registered with a member.')
         return value
 

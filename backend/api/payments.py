@@ -21,6 +21,10 @@ class PaymentConflict(Exception):
     """The fee was paid but the account can't be created (the phone number got registered meanwhile)."""
 
 
+class AadhaarConflict(Exception):
+    """The application's Aadhaar number already belongs to another account."""
+
+
 class NotPaid(Exception):
     """Only paid applications and profiles can be approved."""
 
@@ -73,7 +77,12 @@ def approve_membership(application):
         if not user:
             if User.objects.filter(phone=application.phone).exists():
                 raise PaymentConflict(application.phone)
-            user = User.objects.create_user(phone=application.phone, name=application.name, is_member=True)
+            if User.objects.filter(aadhaar_number=application.aadhaar_number).exists():
+                raise AadhaarConflict()
+            user = User.objects.create_user(
+                phone=application.phone, name=application.name, is_member=True,
+                aadhaar_number=application.aadhaar_number,
+            )
             application.user = user
         application.approval_status = 'Approved'
         application.reviewed_at = timezone.now()

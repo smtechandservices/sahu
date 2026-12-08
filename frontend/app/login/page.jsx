@@ -10,8 +10,12 @@ import { useLanguage } from '../../context/LanguageContext';
 import OtpInput from '../../components/Auth/OtpInput';
 import ContactBanner from '../../components/Header/ContactBanner';
 
+const digitsOnly = (value) => value.replace(/\D/g, '');
+const formatAadhaar = (value) => digitsOnly(value).slice(0, 12).replace(/(\d{4})(?=\d)/g, '$1 ');
+
 export default function LoginPage() {
   const [phone, setPhone] = useState('');
+  const [aadhaar, setAadhaar] = useState('');
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
@@ -43,13 +47,15 @@ export default function LoginPage() {
   const handleSendOtp = async (e) => {
     e.preventDefault();
     if (!phone) return setError(t('Phone is required', 'फ़ोन नंबर आवश्यक है'));
+    const aadhaarDigits = digitsOnly(aadhaar).length;
+    if (aadhaarDigits > 0 && aadhaarDigits !== 12) return setError(t('Enter your 12-digit Aadhaar number', 'अपना 12 अंकों का आधार नंबर दर्ज करें'));
     setLoading(true);
     setError('');
     setNotRegistered(false);
     try {
       await fetchApi('/auth/send-otp/', {
         method: 'POST',
-        body: JSON.stringify({ phone })
+        body: JSON.stringify({ phone, aadhaar: digitsOnly(aadhaar) })
       });
       setStep(2);
       setResendCooldown(30);
@@ -71,7 +77,7 @@ export default function LoginPage() {
     try {
       await fetchApi('/auth/send-otp/', {
         method: 'POST',
-        body: JSON.stringify({ phone })
+        body: JSON.stringify({ phone, aadhaar: digitsOnly(aadhaar) })
       });
       setOtp('');
       setResendCooldown(30);
@@ -90,7 +96,7 @@ export default function LoginPage() {
     try {
       const data = await fetchApi('/auth/verify-otp/', {
         method: 'POST',
-        body: JSON.stringify({ phone, code: otp })
+        body: JSON.stringify({ phone, aadhaar: digitsOnly(aadhaar), code: otp })
       });
       login(data.user, data.access, data.refresh);
       window.location.href = '/';
@@ -178,7 +184,7 @@ export default function LoginPage() {
 
                 <form className="space-y-6" onSubmit={step === 1 ? handleSendOtp : handleVerifyOtp}>
                   <div className="space-y-2">
-                    <label className="text-sm font-bold text-gray-700 ml-1">{t('Phone Number', 'फ़ोन नंबर')}</label>
+                    <label className="text-sm font-bold text-gray-700 ml-1">{t('Phone Number', 'फ़ोन नंबर')} <span className="text-red-500">*</span></label>
                     <div className="relative">
                       <span className="absolute left-5 top-1/2 -translate-y-1/2 text-gray-500 font-bold border-r border-gray-300 pr-3">+91</span>
                       <input 
@@ -190,6 +196,20 @@ export default function LoginPage() {
                         className="w-full pl-20 pr-5 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all duration-300 placeholder:text-gray-400 font-medium disabled:opacity-50"
                       />
                     </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-sm font-bold text-gray-700 ml-1">{t('Aadhaar Number', 'आधार नंबर')} <span className="text-gray-400 font-medium">{t('(optional)', '(वैकल्पिक)')}</span></label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      placeholder="0000 0000 0000"
+                      value={aadhaar}
+                      onChange={(e) => setAadhaar(formatAadhaar(e.target.value))}
+                      disabled={step === 2}
+                      className="w-full px-5 py-4 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all duration-300 placeholder:text-gray-400 font-medium tracking-wider disabled:opacity-50"
+                    />
                   </div>
 
                   {step === 2 && (

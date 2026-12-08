@@ -197,8 +197,10 @@ export default function GalleryClient({ initialImages }) {
                 {currentImage.title && (
                   <p className="text-white font-bold text-base">{currentImage.title}</p>
                 )}
-                {currentImage.year && (
-                  <p className="text-white/50 text-xs font-semibold mt-0.5">{currentImage.year}</p>
+                {(currentImage.year || currentImage.event_title) && (
+                  <p className="text-white/50 text-xs font-semibold mt-0.5">
+                    {[currentImage.event_title, currentImage.year].filter(Boolean).join(' · ')}
+                  </p>
                 )}
                 <p className="text-white/30 text-xs mt-1">{lightboxIndex + 1} / {images.length}</p>
               </div>
